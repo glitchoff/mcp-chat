@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# mcp-chat
 
-## Getting Started
+A small chat app for MCP servers. It connects to MCP servers you add in the
+browser, loads their tools into the model, and renders MCP Apps (the
+`ui://` interactive tool results) inline in the transcript.
 
-First, run the development server:
+Opening `/` redirects to `/chat`. There is no account and no server-side
+key by default: chat runs on a key you enter in the browser.
+
+## How it works
+
+1. You add MCP servers (URL plus optional bearer token) in the MCP manager.
+   They are saved in `localStorage`.
+2. When you send a message, the server connects to each MCP server, merges
+   its tools, and streams the reply back. Tool calls can run up to 20 steps.
+3. If a tool result carries a `ui://` resource, the app fetches that
+   resource, stamps the tool output with where it came from, and renders
+   the app HTML in a sandboxed iframe with the Scira-style bridge
+   (`tool:result` / `tool:call` messages).
+
+## API key (BYOK)
+
+Chat uses an OpenAI-compatible endpoint with a key you provide:
+
+- On first visit, a dialog asks for your API key. You can also set the
+  base URL and model. Defaults are NVIDIA NIM
+  (`https://integrate.api.nvidia.com/v1`, `openai/gpt-oss-120b`).
+- The values are stored in `localStorage` under `mcp-chat:byok` and sent
+  with each `/api/chat` request. Nothing is stored server-side.
+- Use the **API key** button in the header to change or remove the key.
+- For local dev you can skip the prompt by setting `NIM_API_KEY` in
+  `.env.local` (see `.env.example`). The browser key wins when both exist.
+
+Any OpenAI-compatible provider works. Point the base URL at OpenAI,
+OpenRouter, a local server, or anything else that speaks the API.
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. You land on `/chat`, add your API key, add an
+MCP server if you want tools, and send a message.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Dev server |
+| `pnpm build` | Production build |
+| `pnpm start` | Serve the production build |
+| `pnpm lint` | ESLint |
 
-## Learn More
+## Stack
 
-To learn more about Next.js, take a look at the following resources:
+Next.js 16 (App Router), React 19, the AI SDK (`ai`, `@ai-sdk/mcp`,
+`@ai-sdk/openai-compatible`), Tailwind CSS v4, shadcn/ui components, and
+AI Elements for the message UI. Tool results are virtualized with Virtua.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `app/chat/page.tsx` — the chat UI, BYOK prompt, and request plumbing
+- `app/api/chat/route.ts` — connects MCP servers, merges tools, streams
+- `app/api/chat/models.ts` — per-request OpenAI-compatible model factory
+- `app/api/mcp/apps/bridge/route.ts` — postMessage bridge for MCP Apps
+- `app/api/mcp-resource/route.ts` — fetches `ui://` resources
+- `components/mcp-manager.tsx` — add/remove MCP servers (localStorage)
+- `components/mcp-app-frame.tsx` — sandboxed MCP App renderer
+- `hooks/use-mcp-app-html.ts` — loads MCP App HTML for a tool result

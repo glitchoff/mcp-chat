@@ -6,7 +6,7 @@ import {
   convertToModelMessages,
   stepCountIs,
 } from "ai";
-import { siora_openai_oss } from "./models";
+import { getChatModel, type ByokConfig } from "./models";
 
 function getToolUiResourceUri(tool: unknown): string | null {
   const meta = (tool as any)?._meta;
@@ -23,7 +23,22 @@ function getToolUiResourceUri(tool: unknown): string | null {
 }
 
 export async function POST(req: Request) {
-  const { messages, mcpServers } = await req.json();
+  const { messages, mcpServers, byok } = (await req.json()) as {
+    messages: Parameters<typeof convertToModelMessages>[0];
+    mcpServers?: { url: string; token?: string }[];
+    byok?: ByokConfig;
+  };
+
+  const model = getChatModel(byok);
+  if (!model) {
+    return Response.json(
+      {
+        error:
+          "No API key configured. Add your key in the browser (API key button), or set NIM_API_KEY on the server.",
+      },
+      { status: 401 },
+    );
+  }
 
   const servers = mcpServers ?? [];
 
@@ -85,7 +100,7 @@ export async function POST(req: Request) {
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
       const result = streamText({
-        model: siora_openai_oss,
+        model,
         messages: await convertToModelMessages(messages),
         tools: Object.keys(tools).length > 0 ? tools : undefined,
         stopWhen: stepCountIs(20),

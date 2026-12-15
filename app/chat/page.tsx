@@ -22,6 +22,16 @@ import {
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input";
 import { ThemeSwitcher } from "@/components/theming/themecontroller";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { MCPManager, type MCPServer } from "@/components/mcp-manager";
 import { MCPAppFrame } from "@/components/mcp-app-frame";
 import { useMCPAppHtml } from "@/hooks/use-mcp-app-html";
@@ -88,10 +98,61 @@ function ToolMCPAppOutput({
   );
 }
 
+const BYOK_STORAGE_KEY = "mcp-chat:byok";
+const DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
+const DEFAULT_MODEL = "openai/gpt-oss-120b";
+
+interface ByokConfig {
+  apiKey: string;
+  baseURL: string;
+  model: string;
+}
+
 export default function Home() {
   const [input, setInput] = useState("");
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [byok, setByok] = useState<ByokConfig | null>(null);
+  const [byokOpen, setByokOpen] = useState(false);
+  const [byokKey, setByokKey] = useState("");
+  const [byokBaseUrl, setByokBaseUrl] = useState(DEFAULT_BASE_URL);
+  const [byokModel, setByokModel] = useState(DEFAULT_MODEL);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(BYOK_STORAGE_KEY);
+      const saved = raw ? (JSON.parse(raw) as ByokConfig) : null;
+      if (saved?.apiKey) {
+        setByok(saved);
+        setByokKey(saved.apiKey);
+        setByokBaseUrl(saved.baseURL || DEFAULT_BASE_URL);
+        setByokModel(saved.model || DEFAULT_MODEL);
+        return;
+      }
+    } catch {
+      // fall through to the prompt
+    }
+    setByokOpen(true);
+  }, []);
+
+  const saveByok = () => {
+    const config: ByokConfig = {
+      apiKey: byokKey.trim(),
+      baseURL: byokBaseUrl.trim() || DEFAULT_BASE_URL,
+      model: byokModel.trim() || DEFAULT_MODEL,
+    };
+    if (!config.apiKey) return;
+    localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(config));
+    setByok(config);
+    setByokOpen(false);
+  };
+
+  const removeByok = () => {
+    localStorage.removeItem(BYOK_STORAGE_KEY);
+    setByok(null);
+    setByokKey("");
+    setByokOpen(true);
+  };
 
   const { messages, sendMessage, status, regenerate } = useChat();
 
@@ -126,7 +187,7 @@ export default function Home() {
 
         config = {
           ...config,
-          body: JSON.stringify({ ...body, mcpServers }),
+          body: JSON.stringify({ ...body, mcpServers, byok }),
         };
       }
       return originalFetch(resource, config);
@@ -135,9 +196,13 @@ export default function Home() {
     return () => {
       (window as any).fetch = originalFetch;
     };
-  }, [mcpServers]);
+  }, [mcpServers, byok]);
 
   const handleSubmit = (message: PromptInputMessage) => {
+    if (!byok) {
+      setByokOpen(true);
+      return;
+    }
     if (message.text.trim()) {
       sendMessage({ text: message.text });
       setInput("");
@@ -148,8 +213,81 @@ export default function Home() {
     <div className="flex flex-col h-screen w-full max-w-3xl mx-auto p-4">
       <div className="flex items-center justify-between mb-4">
         <MCPManager onChange={setMcpServers} />
-        <ThemeSwitcher />
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setByokOpen(true)}>
+            API key
+          </Button>
+          <ThemeSwitcher />
+        </div>
       </div>
+      <Dialog
+        open={byokOpen}
+        onOpenChange={(open) => {
+          if (open || byok) setByokOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add your API key</DialogTitle>
+            <DialogDescription>
+              Chat runs on your own key. It is stored only in this browser
+              and sent with each request. Any OpenAI-compatible endpoint
+              works.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="byok-key" className="text-sm font-medium">
+                API key
+              </label>
+              <Input
+                id="byok-key"
+                type="password"
+                autoComplete="off"
+                placeholder="nvapi-... or sk-..."
+                value={byokKey}
+                onChange={(e) => setByokKey(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="byok-base-url" className="text-sm font-medium">
+                Base URL
+              </label>
+              <Input
+                id="byok-base-url"
+                type="url"
+                autoComplete="off"
+                placeholder={DEFAULT_BASE_URL}
+                value={byokBaseUrl}
+                onChange={(e) => setByokBaseUrl(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="byok-model" className="text-sm font-medium">
+                Model
+              </label>
+              <Input
+                id="byok-model"
+                type="text"
+                autoComplete="off"
+                placeholder={DEFAULT_MODEL}
+                value={byokModel}
+                onChange={(e) => setByokModel(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            {byok && (
+              <Button variant="destructive" onClick={removeByok}>
+                Remove key
+              </Button>
+            )}
+            <Button onClick={saveByok} disabled={!byokKey.trim()}>
+              Save and open chat
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Conversation className="flex-1">
         <ConversationContent>
           {messages.map((message, messageIndex) => (
@@ -244,7 +382,7 @@ export default function Home() {
         />
         <PromptInputSubmit
           status={status === "streaming" ? "streaming" : "ready"}
-          disabled={!input.trim()}
+          disabled={!input.trim() || !byok}
           className="absolute bottom-1 right-1"
         />
       </PromptInput>
